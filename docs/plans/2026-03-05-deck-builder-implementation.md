@@ -15,6 +15,101 @@
 
 ---
 
+### CHECKPOINT 0: Test Data Verification (before any implementation)
+
+**This checkpoint verifies the test CSV is valid and the card names will resolve on Scryfall. Run this before writing any code.**
+
+**Step 1: Verify the test CSV exists and has expected row counts**
+
+```bash
+echo "Total rows (excl header):" && tail -n +2 test/fixtures/test.csv | wc -l
+echo "Total card count (sum of quantities):" && tail -n +2 test/fixtures/test.csv | awk -F',' '{sum += $1} END {print sum}'
+```
+
+Expected:
+- ~435 rows
+- ~621 total cards (including quantities)
+- If the file is missing or empty: the CSV was not created — go back and create it
+
+**Step 2: Verify CSV format is parseable**
+
+```bash
+node -e "
+const fs = require('fs');
+const lines = fs.readFileSync('test/fixtures/test.csv', 'utf-8').split('\n');
+const header = lines[0];
+console.log('Header:', header);
+if (!header.includes('Count') || !header.includes('Name')) {
+  console.error('FAIL: CSV header missing Count or Name columns');
+  process.exit(1);
+}
+// Check a few lines parse correctly (handle quoted fields with commas)
+let errors = 0;
+for (let i = 1; i < Math.min(20, lines.length); i++) {
+  const line = lines[i].trim();
+  if (!line) continue;
+  // Simple check: first field should be a number
+  const count = parseInt(line.split(',')[0], 10);
+  if (isNaN(count) || count <= 0) {
+    console.error('FAIL line', i+1, ': bad count in:', line.substring(0, 80));
+    errors++;
+  }
+}
+if (errors > 0) { process.exit(1); }
+console.log('PASS: CSV format looks correct');
+"
+```
+
+**Step 3: Spot-check that key card names resolve on Scryfall**
+
+Test 3 cards from different sources — one TMNT commander, one TMNT Team-Up, one Foundations staple. Use WebFetch or curl to hit Scryfall's fuzzy endpoint.
+
+Cards to test:
+- `Leonardo, the Balance` (TMNT Commander — Legendary Creature)
+- `Splinter, Aging Champion` (TMNT Team-Up — Legendary Creature)
+- `Lyra Dawnbringer` (Foundations Starter — Legendary Creature)
+
+For each card, verify Scryfall returns:
+- A valid `oracle_id`
+- A `type_line` containing "Legendary Creature"
+- A non-null `image_uris.small`
+
+If any card fails to resolve: the card name in the CSV may be wrong. Check Scryfall's search manually, find the correct name, and fix the CSV.
+
+**Step 4: Count legendary creatures in the CSV**
+
+```bash
+echo "Cards that are likely legendary creatures (for commander detection):"
+echo "These are the commanders the scan will search for on Archidekt."
+echo "The CSV must contain at least 2-3 legendary creatures for a meaningful test."
+```
+
+The CSV should contain legendary creatures from all three sources:
+- **TMNT Commander:** Leonardo, Donatello, Splinter, Raphael, Michelangelo (5 commanders)
+- **TMNT Team-Up:** Various legendary creatures (Splinter Aging Champion, Leonardo Big Brother, etc.)
+- **Foundations Starter:** Lyra Dawnbringer, Linden, Aurelia, Ayli, Halana and Alena, Ramos, Lathliss, Surrak, Fynn, etc.
+
+The exact count depends on how Scryfall classifies each card. Expect at least 15+ legendary creatures total.
+
+**Step 5: Verify the CSV contains enough EDH staples for deck matching**
+
+The CSV should include common EDH cards that appear in many Archidekt decks:
+- Sol Ring, Arcane Signet, Command Tower (present in nearly every EDH deck)
+- Cultivate, Swiftfoot Boots, Blasphemous Act (common inclusions)
+- Various dual lands, temples, guildgates (common mana bases)
+
+These overlaps are what will produce ≥80% matches. If these cards are missing from the CSV, the scan will find 0 results.
+
+```bash
+grep -i "Sol Ring\|Arcane Signet\|Command Tower\|Cultivate\|Swiftfoot Boots" test/fixtures/test.csv
+```
+
+Expected: At least 5 matches (some appear twice from different sources — that's fine, the merge logic will handle it).
+
+**Checkpoint 0 result: If all 5 steps pass, the test data is ready. Proceed to Task 1.**
+
+---
+
 ### Task 1: Project scaffolding
 
 **Files:**
