@@ -29,15 +29,21 @@ app.post('/api/collection/upload', upload.single('file'), async (req, res) => {
     }
 
     const cards = await parseMoxfieldCsv(req.file.path);
+    console.log(`Resolving ${cards.length} cards via Scryfall...`);
     const resolved = [];
 
-    for (const card of cards) {
-      const scryfallData = await scryfall.resolveCard(card.name);
+    for (let i = 0; i < cards.length; i++) {
+      const scryfallData = await scryfall.resolveCard(cards[i].name);
       if (scryfallData) {
-        resolved.push({ ...scryfallData, qty: card.qty });
+        resolved.push({ ...scryfallData, qty: cards[i].qty });
+      }
+      if ((i + 1) % 100 === 0) {
+        console.log(`  Resolved ${i + 1}/${cards.length} cards...`);
       }
     }
 
+    await scryfall.flushCache();
+    console.log(`Resolved ${resolved.length}/${cards.length} cards`);
     const stats = await mergeCollection(COLLECTION_PATH, resolved);
     res.json(stats);
   } catch (err) {
