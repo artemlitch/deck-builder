@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { mergeCollection, loadCollection } = require('../../src/collection.js');
 
-const TEST_DIR = path.join(__dirname, '..', 'tmp');
+const TEST_DIR = path.join(__dirname, '..', 'tmp-collection');
 const COLLECTION_PATH = path.join(TEST_DIR, 'collection.json');
 
 describe('collection store', () => {
