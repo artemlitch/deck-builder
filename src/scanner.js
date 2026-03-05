@@ -31,7 +31,7 @@ function createScanner({ collectionPath, cacheDir }) {
     return scanState.results;
   }
 
-  async function run() {
+  async function run({ threshold = 0.8 } = {}) {
     scanState.status = 'scanning';
     scanState.results = [];
 
@@ -51,15 +51,15 @@ function createScanner({ collectionPath, cacheDir }) {
 
     const allScored = [];
 
-    // Process commanders sequentially to respect rate limits
-    for (const commander of scanState.commanders) {
+    // Process each commander independently in parallel
+    async function processCommander(commander) {
       commander.status = 'searching';
 
       const decks = await archidekt.searchByCommander(commander.name);
       commander.decksFound = decks.length;
       commander.status = 'scoring';
 
-      // Resolve card names in each deck to oracle_ids
+      const scored = [];
       for (const deck of decks) {
         for (const card of deck.cards) {
           const resolved = await scryfall.resolveCard(card.name);
@@ -68,21 +68,29 @@ function createScanner({ collectionPath, cacheDir }) {
           }
         }
 
-        // Filter out cards that couldn't be resolved
         deck.cards = deck.cards.filter(c => c.oracle_id);
 
-        const scored = scoreDeck(deck, collection);
-        allScored.push({
-          ...scored,
+        scored.push({
+          ...scoreDeck(deck, collection),
           commanderName: commander.name,
           commanderImage: commander.image_small,
         });
       }
 
       commander.status = 'complete';
+      return scored;
     }
 
-    scanState.results = rankAndFilter(allScored, 0.8);
+    const results = await Promise.all(
+      scanState.commanders.map(c => processCommander(c))
+    );
+
+    for (const scored of results) {
+      allScored.push(...scored);
+    }
+
+    await scryfall.flushCache();
+    scanState.results = rankAndFilter(allScored, threshold);
     scanState.status = 'complete';
   }
 

@@ -24,8 +24,8 @@ function createArchidektClient({ fetchFn, cacheDir }) {
       return cached.decks;
     }
 
-    // Search for decks with this commander
-    const searchUrl = `https://archidekt.com/api/decks/cards/?commanders=${encodeURIComponent(commanderName)}&formats=3&orderBy=-createdAt&pageSize=50`;
+    // Search for decks with this commander (v3 API)
+    const searchUrl = `https://archidekt.com/api/decks/v3/?commanderName=${encodeURIComponent(commanderName)}&deckFormat=3&orderBy=-viewCount`;
     let searchResp;
     try {
       searchResp = await _fetch(searchUrl);
@@ -39,25 +39,25 @@ function createArchidektClient({ fetchFn, cacheDir }) {
     const searchData = await searchResp.json();
     const deckSummaries = searchData.results || [];
 
-    // Fetch full deck details
+    // Fetch the most popular deck's card list
     const decks = [];
-    for (const summary of deckSummaries) {
+    for (const summary of deckSummaries.slice(0, 1)) {
       try {
-        const detailUrl = `https://archidekt.com/api/decks/${summary.id}/`;
-        const detailResp = await _fetch(detailUrl);
-        if (!detailResp.ok) continue;
+        const cardsUrl = `https://archidekt.com/api/decks/${summary.id}/v2/cards/`;
+        const cardsResp = await _fetch(cardsUrl);
+        if (!cardsResp.ok) continue;
 
-        const detail = await detailResp.json();
-        const cards = (detail.cards || []).map(c => ({
+        const cardsData = await cardsResp.json();
+        const cards = (cardsData.cards || []).map(c => ({
           name: c.card?.oracleCard?.name || '',
           qty: c.quantity || 1,
           categories: c.categories || [],
         })).filter(c => c.name);
 
         decks.push({
-          id: detail.id,
-          name: detail.name,
-          url: `https://archidekt.com/decks/${detail.id}`,
+          id: summary.id,
+          name: summary.name,
+          url: `https://archidekt.com/decks/${summary.id}`,
           cards,
         });
       } catch (err) {

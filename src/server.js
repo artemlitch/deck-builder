@@ -72,8 +72,10 @@ app.post('/api/scan', async (req, res) => {
     return res.status(409).json({ error: 'Scan already in progress' });
   }
 
+  const threshold = parseFloat(req.body?.threshold) || 0.8;
+
   // Start scan in background (don't await)
-  scanner.run().catch(err => {
+  scanner.run({ threshold }).catch(err => {
     console.error('Scan error:', err);
   });
 

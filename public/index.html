@@ -14,6 +14,10 @@
     button:hover { background: #1a4a8a; }
     button:disabled { background: #333; cursor: not-allowed; }
     input[type="file"] { margin-right: 10px; }
+    input[type="number"] { width: 60px; padding: 8px; border-radius: 4px; border: 1px solid #2a2a4a; background: #0d1b2a; color: #e0e0e0; font-size: 14px; text-align: center; }
+    .scan-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .threshold-group { display: flex; align-items: center; gap: 6px; }
+    .threshold-group label { font-size: 14px; color: #aaa; }
     .status-msg { margin-top: 10px; padding: 8px; border-radius: 4px; }
     .success { background: #1b4332; color: #95d5b2; }
     .error { background: #5c1a1a; color: #f5a0a0; }
@@ -48,7 +52,13 @@
   <!-- Scan Section -->
   <section id="scan-section">
     <h2>Find Decks</h2>
-    <button id="scan-btn" disabled>Find Decks</button>
+    <div class="scan-controls">
+      <button id="scan-btn" disabled>Find Decks</button>
+      <div class="threshold-group">
+        <label for="threshold">Min match %</label>
+        <input type="number" id="threshold" min="0" max="100" value="80" />
+      </div>
+    </div>
     <div id="scan-progress"></div>
   </section>
 
@@ -74,6 +84,7 @@
     const csvFile = document.getElementById('csv-file');
     const uploadStatus = document.getElementById('upload-status');
     const scanBtn = document.getElementById('scan-btn');
+    const thresholdInput = document.getElementById('threshold');
     const scanProgress = document.getElementById('scan-progress');
     const resultsSection = document.getElementById('results-section');
     const resultsBody = document.getElementById('results-body');
@@ -121,20 +132,25 @@
 
     // Scan
     scanBtn.addEventListener('click', async () => {
+      const threshold = parseInt(thresholdInput.value, 10) || 80;
       scanBtn.disabled = true;
       resultsSection.style.display = 'none';
       scanProgress.innerHTML = '<div class="status-msg">Starting scan...</div>';
 
       try {
-        await fetch('/api/scan', { method: 'POST' });
-        pollStatus();
+        await fetch('/api/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ threshold: threshold / 100 }),
+        });
+        pollStatus(threshold);
       } catch (err) {
         scanProgress.innerHTML = '<div class="status-msg error">Error: ' + err.message + '</div>';
         scanBtn.disabled = false;
       }
     });
 
-    function pollStatus() {
+    function pollStatus(threshold) {
       const interval = setInterval(async () => {
         try {
           const resp = await fetch('/api/scan/status');
@@ -145,7 +161,8 @@
           if (status.status === 'complete') {
             clearInterval(interval);
             scanBtn.disabled = false;
-            loadResults();
+            scanBtn.textContent = 'Rescan';
+            loadResults(threshold);
           }
         } catch (err) {
           clearInterval(interval);
@@ -171,13 +188,13 @@
       scanProgress.innerHTML = html;
     }
 
-    async function loadResults() {
+    async function loadResults(threshold) {
       try {
         const resp = await fetch('/api/results');
         const results = await resp.json();
 
         if (results.length === 0) {
-          scanProgress.innerHTML += '<div class="status-msg">No decks found with ≥80% match.</div>';
+          scanProgress.innerHTML += '<div class="status-msg">No decks found with \u2265' + threshold + '% match.</div>';
           return;
         }
 
