@@ -1,0 +1,8 @@
+{
+  "count": 2,
+  "next": null,
+  "results": [
+    { "id": 12345, "name": "Atraxa Superfriends", "owner": { "username": "player1" } },
+    { "id": 67890, "name": "Atraxa Infect", "owner": { "username": "player2" } }
+  ]
+}
