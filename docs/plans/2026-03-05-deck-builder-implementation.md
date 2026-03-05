@@ -690,6 +690,143 @@ git commit -m "feat: collection store with merge logic"
 
 ---
 
+### CHECKPOINT A: Foundation Verification (after Tasks 1-5)
+
+**This checkpoint is mandatory. Do not proceed to Task 6 until every step below passes. On ANY failure: stop, fix the code, and re-run this entire checkpoint from step 1.**
+
+**Step 1: Verify all files exist**
+
+```bash
+ls -la src/server.js src/store.js src/scryfall.js src/csvParser.js src/collection.js public/index.html
+```
+
+Expected: All 6 files listed with non-zero size. If any file is missing, a task was skipped — go back and complete it.
+
+**Step 2: Run all unit tests**
+
+```bash
+node --test test/unit/store.test.js test/unit/scryfall.test.js test/unit/csvParser.test.js test/unit/collection.test.js
+```
+
+Expected output: All tests pass (0 failures). Count the passing tests — expect at least:
+- store: 3 tests
+- scryfall: 3 tests
+- csvParser: 4 tests
+- collection: 3 tests
+- **Total: ≥13 passing, 0 failing**
+
+If any test fails: read the error, fix, re-run this entire checkpoint from step 1.
+
+**Step 3: Start the server and verify health endpoint**
+
+```bash
+node src/server.js &
+SERVER_PID=$!
+sleep 1
+curl -s http://localhost:3000/api/health
+```
+
+Expected: `{"status":"ok"}`
+
+If the server fails to start: read the error output, fix `src/server.js`, kill the process, re-run from step 1.
+
+**Step 4: Verify the static page is served**
+
+Use `mcp__chrome-devtools__navigate_page` to open `http://localhost:3000`.
+Use `mcp__chrome-devtools__take_screenshot` to capture the page.
+
+Expected: A page loads with the heading "Deck Builder" visible. If blank or error, check `mcp__chrome-devtools__list_console_messages` and server stderr.
+
+**Step 5: Verify CSV parsing works end-to-end in isolation**
+
+```bash
+node -e "
+const { parseMoxfieldCsv } = require('./src/csvParser.js');
+parseMoxfieldCsv('./test/fixtures/moxfield-export.csv').then(cards => {
+  console.log('Cards parsed:', cards.length);
+  console.log('First card:', JSON.stringify(cards[0]));
+  if (cards.length < 3) { console.error('FAIL: expected at least 3 cards'); process.exit(1); }
+  if (!cards[0].name || !cards[0].qty) { console.error('FAIL: card missing name or qty'); process.exit(1); }
+  console.log('PASS');
+});
+"
+```
+
+Expected: `PASS` with cards parsed showing name and qty.
+
+**Step 6: Verify Scryfall client resolves a real card (live API call)**
+
+```bash
+node -e "
+const { createScryfallClient } = require('./src/scryfall.js');
+const client = createScryfallClient({ fetchFn: null, cacheDir: null });
+client.resolveCard('Sol Ring').then(card => {
+  console.log('Resolved:', JSON.stringify(card));
+  if (!card.oracle_id) { console.error('FAIL: no oracle_id'); process.exit(1); }
+  if (card.name !== 'Sol Ring') { console.error('FAIL: wrong name'); process.exit(1); }
+  if (card.type_line !== 'Artifact') { console.error('FAIL: wrong type_line'); process.exit(1); }
+  console.log('PASS');
+});
+"
+```
+
+Expected: `PASS` with a valid Scryfall card object including oracle_id, name, type_line.
+
+**Step 7: Verify collection merge works end-to-end in isolation**
+
+```bash
+node -e "
+const fs = require('fs');
+const path = require('path');
+const { mergeCollection, loadCollection } = require('./src/collection.js');
+const testPath = '/tmp/deck_builder_checkpoint_a.json';
+
+async function run() {
+  // Clean
+  try { fs.unlinkSync(testPath); } catch {}
+
+  // First merge
+  const stats1 = await mergeCollection(testPath, [
+    { oracle_id: 'aaa', name: 'Sol Ring', qty: 2, type_line: 'Artifact', color_identity: [], image_small: null },
+  ]);
+  if (stats1.newCards !== 1) { console.error('FAIL: expected 1 new card, got', stats1.newCards); process.exit(1); }
+
+  // Second merge — update existing + add new
+  const stats2 = await mergeCollection(testPath, [
+    { oracle_id: 'aaa', name: 'Sol Ring', qty: 4, type_line: 'Artifact', color_identity: [], image_small: null },
+    { oracle_id: 'bbb', name: 'Mana Crypt', qty: 1, type_line: 'Artifact', color_identity: [], image_small: null },
+  ]);
+  if (stats2.updatedCards !== 1) { console.error('FAIL: expected 1 updated, got', stats2.updatedCards); process.exit(1); }
+  if (stats2.newCards !== 1) { console.error('FAIL: expected 1 new, got', stats2.newCards); process.exit(1); }
+
+  // Verify final state
+  const collection = await loadCollection(testPath);
+  if (collection['aaa'].qty !== 4) { console.error('FAIL: Sol Ring qty should be 4, got', collection['aaa'].qty); process.exit(1); }
+  if (collection['bbb'].qty !== 1) { console.error('FAIL: Mana Crypt qty should be 1'); process.exit(1); }
+
+  // Verify old card still exists after disjoint merge
+  if (!collection['aaa']) { console.error('FAIL: Sol Ring was wiped'); process.exit(1); }
+
+  // Clean up
+  fs.unlinkSync(testPath);
+  console.log('PASS');
+}
+run();
+"
+```
+
+Expected: `PASS`
+
+**Step 8: Cleanup**
+
+```bash
+kill $SERVER_PID 2>/dev/null
+```
+
+**Checkpoint A result: If all 8 steps pass, proceed to Task 6. If any step failed, you must have already fixed and re-run from step 1.**
+
+---
+
 ### Task 6: Upload API endpoint
 
 **Files:**
@@ -1220,6 +1357,166 @@ git commit -m "feat: Archidekt client with search and caching"
 
 ---
 
+### CHECKPOINT B: API Layer Verification (after Tasks 6-8)
+
+**This checkpoint is mandatory. Do not proceed to Task 9 until every step below passes. On ANY failure: stop, fix the code, and re-run this entire checkpoint from step 1.**
+
+**Step 1: Run all unit and integration tests**
+
+```bash
+node --test test/unit/*.test.js test/integration/*.test.js
+```
+
+Expected: All tests pass. Count — expect at least:
+- Previous 13 unit tests still passing
+- commanders: 3 tests
+- archidekt: 3 tests
+- integration/upload: 2 tests
+- **Total: ≥21 passing, 0 failing**
+
+If any test fails: fix, re-run this entire checkpoint from step 1.
+
+**Step 2: Start the server**
+
+```bash
+node src/server.js &
+SERVER_PID=$!
+sleep 1
+curl -s http://localhost:3000/api/health | node -e "
+const chunks = []; process.stdin.on('data', c => chunks.push(c)); process.stdin.on('end', () => {
+  const d = JSON.parse(chunks.join(''));
+  if (d.status !== 'ok') { console.error('FAIL: health not ok'); process.exit(1); }
+  console.log('PASS: server healthy');
+});
+"
+```
+
+**Step 3: Upload a CSV via the API and verify the response**
+
+```bash
+curl -s -X POST http://localhost:3000/api/collection/upload \
+  -F "file=@test/fixtures/moxfield-export.csv" | node -e "
+const chunks = []; process.stdin.on('data', c => chunks.push(c)); process.stdin.on('end', () => {
+  const d = JSON.parse(chunks.join(''));
+  console.log('Upload response:', JSON.stringify(d));
+  if (typeof d.totalCards !== 'number' || d.totalCards === 0) { console.error('FAIL: totalCards is 0 or missing'); process.exit(1); }
+  if (typeof d.newCards !== 'number') { console.error('FAIL: newCards missing'); process.exit(1); }
+  console.log('PASS: upload returned valid stats');
+});
+"
+```
+
+Expected: `PASS` with totalCards > 0. This hits real Scryfall API so may take 5-30s due to rate limiting.
+
+**Step 4: Verify collection is persisted and queryable**
+
+```bash
+curl -s http://localhost:3000/api/collection | node -e "
+const chunks = []; process.stdin.on('data', c => chunks.push(c)); process.stdin.on('end', () => {
+  const d = JSON.parse(chunks.join(''));
+  const keys = Object.keys(d);
+  console.log('Collection has', keys.length, 'cards');
+  if (keys.length === 0) { console.error('FAIL: collection is empty'); process.exit(1); }
+
+  // Find a card and verify structure
+  const first = d[keys[0]];
+  if (!first.name) { console.error('FAIL: card missing name'); process.exit(1); }
+  if (typeof first.qty !== 'number') { console.error('FAIL: card missing qty'); process.exit(1); }
+  if (!first.type_line) { console.error('FAIL: card missing type_line'); process.exit(1); }
+  console.log('First card:', JSON.stringify(first));
+  console.log('PASS: collection is persisted with correct structure');
+});
+"
+```
+
+**Step 5: Verify commander detection from the persisted collection**
+
+```bash
+node -e "
+const { loadCollection } = require('./src/collection.js');
+const { findCommanders } = require('./src/commanders.js');
+const path = require('path');
+const DATA_DIR = process.env.DATA_DIR || './data';
+
+async function run() {
+  const collection = await loadCollection(path.join(DATA_DIR, 'collection.json'));
+  const commanders = findCommanders(collection);
+  console.log('Found', commanders.length, 'commanders:');
+  for (const c of commanders) {
+    console.log(' -', c.name, '(type:', c.type_line, ')');
+    if (!c.oracle_id) { console.error('FAIL: commander missing oracle_id'); process.exit(1); }
+    if (!c.name) { console.error('FAIL: commander missing name'); process.exit(1); }
+    if (!c.type_line.includes('Legendary Creature')) { console.error('FAIL: non-legendary detected as commander'); process.exit(1); }
+  }
+  if (commanders.length === 0) { console.error('FAIL: no commanders found — check if CSV has legendary creatures and type_line is stored'); process.exit(1); }
+  console.log('PASS');
+}
+run();
+"
+```
+
+Expected: At least 1 commander found from the test fixture CSV (the fixture has Atraxa). If 0 found, the type_line isn't being stored correctly during upload — fix the upload pipeline.
+
+**Step 6: Verify Archidekt client can search for a commander (live API call)**
+
+```bash
+node -e "
+const { createArchidektClient } = require('./src/archidekt.js');
+const client = createArchidektClient({ fetchFn: null, cacheDir: null });
+
+async function run() {
+  console.log('Searching Archidekt for Atraxa decks...');
+  const decks = await client.searchByCommander(\"Atraxa, Praetors' Voice\");
+  console.log('Found', decks.length, 'decks');
+  if (decks.length === 0) { console.error('FAIL: no decks returned — check Archidekt API URL and response parsing'); process.exit(1); }
+
+  const deck = decks[0];
+  console.log('First deck:', deck.name, '- cards:', deck.cards.length);
+  if (!deck.name) { console.error('FAIL: deck missing name'); process.exit(1); }
+  if (!deck.id) { console.error('FAIL: deck missing id'); process.exit(1); }
+  if (deck.cards.length === 0) { console.error('FAIL: deck has no cards'); process.exit(1); }
+
+  const card = deck.cards[0];
+  if (!card.name) { console.error('FAIL: card missing name'); process.exit(1); }
+  if (typeof card.qty !== 'number') { console.error('FAIL: card missing qty'); process.exit(1); }
+
+  console.log('Sample card:', JSON.stringify(card));
+  console.log('PASS');
+}
+run();
+" 2>&1
+```
+
+Expected: `PASS` with real Archidekt decks returned. This is a live API call — if it fails, inspect the error message:
+- Network error → check internet
+- 404/403 → Archidekt API URL may have changed — inspect response and fix URL
+- Empty results → try a different commander name or check query params
+
+**Step 7: Upload via Chrome DevTools to verify the UI upload flow works**
+
+Use `mcp__chrome-devtools__navigate_page` to open `http://localhost:3000`.
+Use `mcp__chrome-devtools__take_screenshot` — verify the upload form is visible.
+Use `mcp__chrome-devtools__upload_file` to select `test/fixtures/moxfield-export.csv` on the file input.
+Use `mcp__chrome-devtools__click` on the Upload button.
+Use `mcp__chrome-devtools__wait_for` to wait for a success message (text containing "cards" and a number).
+Use `mcp__chrome-devtools__take_screenshot` — verify the success message shows card counts.
+
+If the upload button doesn't work or no success message appears:
+- Check `mcp__chrome-devtools__list_console_messages` for JS errors
+- Check server logs for backend errors
+- Fix and re-run from step 1
+
+**Step 8: Cleanup**
+
+```bash
+kill $SERVER_PID 2>/dev/null
+rm -rf data/
+```
+
+**Checkpoint B result: If all 8 steps pass, proceed to Task 9. If any step failed, you must have already fixed and re-run from step 1.**
+
+---
+
 ### Task 9: Deck scoring
 
 **Files:**
@@ -1655,6 +1952,208 @@ git commit -m "feat: scan pipeline with per-commander progress tracking"
 
 ---
 
+### CHECKPOINT C: Scoring Pipeline Verification (after Tasks 9-11)
+
+**This checkpoint is mandatory. Do not proceed to Task 12 until every step below passes. On ANY failure: stop, fix the code, and re-run this entire checkpoint from step 1.**
+
+**Step 1: Run all unit tests**
+
+```bash
+node --test test/unit/*.test.js
+```
+
+Expected: All tests pass. Count — expect at least:
+- Previous tests still passing
+- score: 5 tests
+- rank: 3 tests
+- **Total: ≥24 passing, 0 failing**
+
+**Step 2: Verify scoring logic with a controlled scenario**
+
+```bash
+node -e "
+const { scoreDeck } = require('./src/score.js');
+
+// Scenario: own 3 of 4 non-basic cards in a deck
+const collection = {
+  'aaa': { name: 'Sol Ring', qty: 1 },
+  'bbb': { name: 'Mana Crypt', qty: 1 },
+  'ccc': { name: 'Arcane Signet', qty: 1 },
+};
+
+const deck = {
+  id: 1, name: 'Test Deck', url: 'https://archidekt.com/decks/1',
+  cards: [
+    { name: 'Sol Ring', qty: 1, oracle_id: 'aaa' },
+    { name: 'Mana Crypt', qty: 1, oracle_id: 'bbb' },
+    { name: 'Arcane Signet', qty: 1, oracle_id: 'ccc' },
+    { name: 'Demonic Tutor', qty: 1, oracle_id: 'ddd' },
+    { name: 'Island', qty: 10, oracle_id: 'island' },
+    { name: 'Forest', qty: 5, oracle_id: 'forest' },
+  ],
+};
+
+const result = scoreDeck(deck, collection);
+console.log('Score result:', JSON.stringify(result, null, 2));
+
+// Verify
+if (result.pct !== 0.75) { console.error('FAIL: expected pct 0.75, got', result.pct); process.exit(1); }
+if (result.ownedCount !== 3) { console.error('FAIL: expected ownedCount 3, got', result.ownedCount); process.exit(1); }
+if (result.totalCount !== 4) { console.error('FAIL: expected totalCount 4 (basics excluded), got', result.totalCount); process.exit(1); }
+if (result.missing.length !== 1) { console.error('FAIL: expected 1 missing card, got', result.missing.length); process.exit(1); }
+if (result.missing[0].name !== 'Demonic Tutor') { console.error('FAIL: wrong missing card'); process.exit(1); }
+if (result.ownedCount + result.missingTotal !== result.totalCount) { console.error('FAIL: math does not add up'); process.exit(1); }
+console.log('PASS: scoring math is correct, basics excluded');
+"
+```
+
+**Step 3: Verify ranking and filtering**
+
+```bash
+node -e "
+const { rankAndFilter } = require('./src/rank.js');
+
+const scored = [
+  { deckName: 'A', pct: 0.95, missingTotal: 3 },
+  { deckName: 'B', pct: 0.70, missingTotal: 20 },
+  { deckName: 'C', pct: 0.85, missingTotal: 10 },
+  { deckName: 'D', pct: 0.85, missingTotal: 5 },
+  { deckName: 'E', pct: 0.50, missingTotal: 40 },
+];
+
+const result = rankAndFilter(scored, 0.8);
+console.log('Ranked:', result.map(d => d.deckName + ' ' + d.pct + ' missing:' + d.missingTotal));
+
+if (result.length !== 3) { console.error('FAIL: expected 3 decks above 80%, got', result.length); process.exit(1); }
+if (result[0].deckName !== 'A') { console.error('FAIL: first should be A (95%)'); process.exit(1); }
+if (result[1].deckName !== 'D') { console.error('FAIL: second should be D (85%, 5 missing — less than C)'); process.exit(1); }
+if (result[2].deckName !== 'C') { console.error('FAIL: third should be C (85%, 10 missing)'); process.exit(1); }
+console.log('PASS: ranking order and filtering correct');
+"
+```
+
+**Step 4: Start server and test the full scan API pipeline with real APIs**
+
+```bash
+node src/server.js &
+SERVER_PID=$!
+sleep 1
+
+# Upload the test CSV first
+curl -s -X POST http://localhost:3000/api/collection/upload \
+  -F "file=@test/fixtures/test.csv" | node -e "
+const chunks = []; process.stdin.on('data', c => chunks.push(c)); process.stdin.on('end', () => {
+  const d = JSON.parse(chunks.join(''));
+  console.log('Upload:', d.totalCards, 'cards,', d.newCards, 'new');
+  if (d.totalCards === 0) { console.error('FAIL: no cards uploaded'); process.exit(1); }
+  console.log('PASS: upload');
+});
+"
+```
+
+Wait for upload to complete (may take 30-60s for Scryfall resolution).
+
+**Step 5: Trigger scan and poll until complete**
+
+```bash
+# Trigger scan
+curl -s -X POST http://localhost:3000/api/scan
+echo "Scan started, polling status..."
+
+# Poll every 5s for up to 180s
+for i in $(seq 1 36); do
+  sleep 5
+  STATUS=$(curl -s http://localhost:3000/api/scan/status)
+  echo "Poll $i: $STATUS" | head -c 200
+  echo ""
+  SCAN_STATUS=$(echo "$STATUS" | node -e "const c=[]; process.stdin.on('data',d=>c.push(d)); process.stdin.on('end',()=>{const s=JSON.parse(c.join('')).status; process.stdout.write(s);})")
+  if [ "$SCAN_STATUS" = "complete" ]; then
+    echo "Scan complete!"
+    break
+  fi
+  if [ "$i" = "36" ]; then
+    echo "FAIL: scan did not complete within 180s"
+    exit 1
+  fi
+done
+```
+
+Expected: Scan completes within 180s. The status endpoint should show commanders progressing through waiting → searching → scoring → complete.
+
+**Step 6: Verify scan results via API**
+
+```bash
+curl -s http://localhost:3000/api/results | node -e "
+const chunks = []; process.stdin.on('data', c => chunks.push(c)); process.stdin.on('end', () => {
+  const results = JSON.parse(chunks.join(''));
+  console.log('Total results:', results.length);
+
+  if (!Array.isArray(results)) { console.error('FAIL: results is not an array'); process.exit(1); }
+
+  // Check sorting
+  for (let i = 1; i < results.length; i++) {
+    if (results[i].pct > results[i-1].pct) {
+      console.error('FAIL: results not sorted by pct desc at index', i);
+      process.exit(1);
+    }
+  }
+
+  // Check each result structure
+  for (const r of results.slice(0, 3)) {
+    console.log(' -', r.deckName, ':', Math.round(r.pct * 100) + '%', '| missing:', r.missingTotal, '/', r.totalCount);
+    if (!r.deckName) { console.error('FAIL: missing deckName'); process.exit(1); }
+    if (typeof r.pct !== 'number' || r.pct < 0.8) { console.error('FAIL: pct below threshold or not a number'); process.exit(1); }
+    if (!Array.isArray(r.missing)) { console.error('FAIL: missing is not an array'); process.exit(1); }
+    if (r.ownedCount + r.missingTotal !== r.totalCount) {
+      console.error('FAIL: math does not add up for', r.deckName, ':', r.ownedCount, '+', r.missingTotal, '!=', r.totalCount);
+      process.exit(1);
+    }
+  }
+
+  if (results.length === 0) {
+    console.log('WARNING: 0 results — this may be OK if the test CSV cards do not match any Archidekt decks at 80%+');
+    console.log('Check if commanders were detected and Archidekt returned decks');
+  } else {
+    console.log('PASS: results are valid, sorted, and math checks out');
+  }
+});
+"
+```
+
+**Step 7: Verify scan status shows commander details**
+
+```bash
+curl -s http://localhost:3000/api/scan/status | node -e "
+const chunks = []; process.stdin.on('data', c => chunks.push(c)); process.stdin.on('end', () => {
+  const status = JSON.parse(chunks.join(''));
+  console.log('Status:', status.status);
+  console.log('Commanders:', status.commanders.length);
+
+  if (status.status !== 'complete') { console.error('FAIL: scan not complete'); process.exit(1); }
+  if (!status.commanders || status.commanders.length === 0) { console.error('FAIL: no commanders in status'); process.exit(1); }
+
+  for (const c of status.commanders) {
+    console.log(' -', c.name, '| status:', c.status, '| decks:', c.decksFound, '| image:', c.image_small ? 'yes' : 'NO');
+    if (!c.name) { console.error('FAIL: commander missing name'); process.exit(1); }
+    if (c.status !== 'complete') { console.error('FAIL: commander not complete:', c.name); process.exit(1); }
+    if (!c.image_small) { console.error('WARNING: commander missing image_small — UI will show no image for', c.name); }
+  }
+  console.log('PASS');
+});
+"
+```
+
+**Step 8: Cleanup**
+
+```bash
+kill $SERVER_PID 2>/dev/null
+rm -rf data/
+```
+
+**Checkpoint C result: If all 8 steps pass, the entire backend pipeline works end-to-end with real APIs. Proceed to Task 12. If any step failed, you must have already fixed and re-run from step 1.**
+
+---
+
 ### Task 12: Frontend UI
 
 **Files:**
@@ -1970,6 +2469,158 @@ This CSV includes:
 git add test/fixtures/test.csv
 git commit -m "feat: test CSV fixture with Atraxa and Muldrotha collection"
 ```
+
+---
+
+### CHECKPOINT D: UI and Full Integration Verification (after Tasks 12-13)
+
+**This checkpoint is mandatory. Do not proceed to Task 14 until every step below passes. On ANY failure: stop, fix the code, and re-run this entire checkpoint from step 1.**
+
+**Step 1: Verify all source files exist**
+
+```bash
+ls -la public/index.html test/fixtures/test.csv src/server.js src/scanner.js src/score.js src/rank.js src/archidekt.js src/scryfall.js src/csvParser.js src/collection.js src/commanders.js src/store.js
+```
+
+Expected: All 12 files listed with non-zero size.
+
+**Step 2: Start the server**
+
+```bash
+rm -rf data/
+node src/server.js &
+SERVER_PID=$!
+sleep 1
+curl -s http://localhost:3000/api/health
+```
+
+Expected: `{"status":"ok"}`
+
+**Step 3: Verify the UI loads correctly in Chrome**
+
+Use `mcp__chrome-devtools__navigate_page` to open `http://localhost:3000`.
+Use `mcp__chrome-devtools__take_screenshot`.
+
+Verify in the screenshot:
+- Page title "Deck Builder" is visible
+- Upload section with file input and "Upload" button is visible
+- "Find Decks" button is visible (should be disabled since no collection yet)
+- No JavaScript errors — check `mcp__chrome-devtools__list_console_messages`
+
+**Step 4: Upload test.csv via the browser UI**
+
+Use `mcp__chrome-devtools__upload_file` to select `test/fixtures/test.csv` on the file input element.
+Use `mcp__chrome-devtools__click` on the "Upload" button.
+Use `mcp__chrome-devtools__wait_for` to wait for text matching "cards" to appear (the success message like "30 cards processed").
+
+This step may take 30-60s because the server resolves each card name via Scryfall API.
+
+Use `mcp__chrome-devtools__take_screenshot` after the wait completes.
+
+Verify:
+- A success message is displayed showing card counts (e.g., "30 cards processed (30 new, 0 updated)")
+- No error messages visible
+- The "Find Decks" button should now be enabled
+
+If upload hangs or fails:
+- Check `mcp__chrome-devtools__list_console_messages` for client-side errors
+- Check server logs for backend errors (Scryfall timeouts, parse errors)
+- Fix and re-run from step 1
+
+**Step 5: Verify the "Find Decks" button becomes enabled**
+
+Use `mcp__chrome-devtools__take_snapshot` to get the DOM.
+Find the "Find Decks" button element and verify it does NOT have the `disabled` attribute.
+
+If still disabled: the upload success handler isn't enabling it — fix `public/index.html` and re-run from step 1.
+
+**Step 6: Click "Find Decks" and monitor commander progress in the UI**
+
+Use `mcp__chrome-devtools__click` on the "Find Decks" button.
+
+Wait 5 seconds, then use `mcp__chrome-devtools__take_screenshot`.
+
+Verify the screenshot shows:
+- A commander progress table is visible
+- At least one commander row with a card image, name, and status (e.g., "searching" or "waiting")
+- The "Find Decks" button should be disabled during scan
+
+If no progress table appears:
+- Check `mcp__chrome-devtools__list_console_messages` — look for fetch errors to `/api/scan` or `/api/scan/status`
+- Check server logs — look for scan errors
+- Fix and re-run from step 1
+
+**Step 7: Wait for scan to complete**
+
+Use `mcp__chrome-devtools__wait_for` with a timeout of 180000ms (3 minutes) for either:
+- A results table to appear (look for text "Match %" or a table header)
+- OR text "No decks found" to appear
+
+If timeout: take a screenshot, check server logs, check if scan is stuck on a particular commander. Fix and re-run from step 1.
+
+Use `mcp__chrome-devtools__take_screenshot` after completion.
+
+**Step 8: Verify results display in the UI**
+
+Use `mcp__chrome-devtools__take_snapshot` to get the DOM.
+
+Verify:
+- The results section is visible (`display` is not `none`)
+- A results table exists with headers: Deck Name, Commander, Match %, Missing, Total
+- At least one result row is present (if the test CSV commanders are popular enough)
+- Each result row shows a percentage ≥80%
+- Commander images are visible (img elements with src attributes pointing to Scryfall)
+
+If results section is hidden or empty:
+- Check API: `curl -s http://localhost:3000/api/results` — if empty, the scan found no 80%+ matches (may need to adjust test CSV or threshold)
+- Check `mcp__chrome-devtools__list_console_messages` for JS errors in the results rendering
+- Fix and re-run from step 1
+
+**Step 9: Click a result row and verify the detail expansion**
+
+Use `mcp__chrome-devtools__click` on the first result row in the results table.
+Use `mcp__chrome-devtools__take_screenshot`.
+
+Verify:
+- An expanded detail section is visible below the clicked row
+- It shows "Missing cards:" with a list of card names
+- Each missing card shows a quantity (e.g., "Demonic Tutor" or "Demonic Tutor x2")
+- A link to view the deck on Archidekt is present
+
+If the detail doesn't expand:
+- Check `mcp__chrome-devtools__list_console_messages` for click handler errors
+- Check the DOM with `mcp__chrome-devtools__take_snapshot` — verify the `.missing-detail` row exists and the toggle class logic works
+- Fix and re-run from step 1
+
+**Step 10: Cross-validate UI results with API results**
+
+```bash
+curl -s http://localhost:3000/api/results | node -e "
+const chunks = []; process.stdin.on('data', c => chunks.push(c)); process.stdin.on('end', () => {
+  const results = JSON.parse(chunks.join(''));
+  console.log('API results count:', results.length);
+  if (results.length > 0) {
+    const top = results[0];
+    console.log('Top deck:', top.deckName, Math.round(top.pct * 100) + '%');
+    console.log('Missing', top.missingTotal, 'of', top.totalCount, 'cards');
+    console.log('PASS: API and UI should show the same data');
+  } else {
+    console.log('WARNING: 0 results from API — UI should show empty state');
+  }
+});
+"
+```
+
+Use `mcp__chrome-devtools__take_snapshot` to get the DOM and verify the first result row's deck name and percentage match the API response.
+
+**Step 11: Cleanup**
+
+```bash
+kill $SERVER_PID 2>/dev/null
+rm -rf data/
+```
+
+**Checkpoint D result: If all 11 steps pass, the entire app works end-to-end through the browser. Proceed to Task 14. If any step failed, you must have already fixed and re-run from step 1.**
 
 ---
 
