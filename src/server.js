@@ -56,6 +56,32 @@ app.get('/api/collection', async (req, res) => {
   }
 });
 
+const { createScanner } = require('./scanner.js');
+
+const scanner = createScanner({ collectionPath: COLLECTION_PATH, cacheDir: CACHE_DIR });
+
+app.post('/api/scan', async (req, res) => {
+  const status = scanner.getStatus();
+  if (status.status === 'scanning') {
+    return res.status(409).json({ error: 'Scan already in progress' });
+  }
+
+  // Start scan in background (don't await)
+  scanner.run().catch(err => {
+    console.error('Scan error:', err);
+  });
+
+  res.json({ status: 'started' });
+});
+
+app.get('/api/scan/status', (req, res) => {
+  res.json(scanner.getStatus());
+});
+
+app.get('/api/results', (req, res) => {
+  res.json(scanner.getResults());
+});
+
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`Server running on http://localhost:${PORT}`);
