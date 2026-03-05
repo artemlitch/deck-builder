@@ -1,4 +1,231 @@
 <!DOCTYPE html>
-<html><head><title>Deck Builder</title></head>
-<body><h1>Deck Builder</h1><p>Server is running.</p></body>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Deck Builder</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 960px; margin: 0 auto; padding: 20px; background: #1a1a2e; color: #e0e0e0; }
+    h1 { margin-bottom: 20px; color: #fff; }
+    h2 { margin: 20px 0 10px; color: #ccc; }
+    section { background: #16213e; border-radius: 8px; padding: 20px; margin-bottom: 20px; }
+    button { background: #0f3460; color: #fff; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-size: 14px; }
+    button:hover { background: #1a4a8a; }
+    button:disabled { background: #333; cursor: not-allowed; }
+    input[type="file"] { margin-right: 10px; }
+    .status-msg { margin-top: 10px; padding: 8px; border-radius: 4px; }
+    .success { background: #1b4332; color: #95d5b2; }
+    .error { background: #5c1a1a; color: #f5a0a0; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid #2a2a4a; }
+    th { background: #0f3460; color: #fff; }
+    tr:hover { background: #1a2a4e; }
+    .commander-row { display: flex; align-items: center; gap: 10px; }
+    .commander-row img { width: 40px; height: 56px; border-radius: 3px; object-fit: cover; }
+    .result-row { cursor: pointer; }
+    .missing-detail { display: none; background: #0d1b2a; padding: 10px; }
+    .missing-detail.open { display: table-row; }
+    .missing-list { padding: 10px; }
+    .pct-bar { width: 60px; height: 12px; background: #333; border-radius: 6px; display: inline-block; overflow: hidden; vertical-align: middle; margin-right: 6px; }
+    .pct-fill { height: 100%; background: #2ecc71; border-radius: 6px; }
+    #scan-progress { margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h1>Deck Builder</h1>
+
+  <!-- Upload Section -->
+  <section id="upload-section">
+    <h2>Upload Collection</h2>
+    <form id="upload-form">
+      <input type="file" id="csv-file" accept=".csv" />
+      <button type="submit">Upload</button>
+    </form>
+    <div id="upload-status"></div>
+  </section>
+
+  <!-- Scan Section -->
+  <section id="scan-section">
+    <h2>Find Decks</h2>
+    <button id="scan-btn" disabled>Find Decks</button>
+    <div id="scan-progress"></div>
+  </section>
+
+  <!-- Results Section -->
+  <section id="results-section" style="display:none;">
+    <h2>Results</h2>
+    <table id="results-table">
+      <thead>
+        <tr>
+          <th>Deck Name</th>
+          <th>Commander</th>
+          <th>Match %</th>
+          <th>Missing</th>
+          <th>Total</th>
+        </tr>
+      </thead>
+      <tbody id="results-body"></tbody>
+    </table>
+  </section>
+
+  <script>
+    const uploadForm = document.getElementById('upload-form');
+    const csvFile = document.getElementById('csv-file');
+    const uploadStatus = document.getElementById('upload-status');
+    const scanBtn = document.getElementById('scan-btn');
+    const scanProgress = document.getElementById('scan-progress');
+    const resultsSection = document.getElementById('results-section');
+    const resultsBody = document.getElementById('results-body');
+
+    let hasCollection = false;
+
+    // Check if collection exists on load
+    fetch('/api/collection')
+      .then(r => r.json())
+      .then(data => {
+        if (Object.keys(data).length > 0) {
+          hasCollection = true;
+          scanBtn.disabled = false;
+          uploadStatus.innerHTML = '<div class="status-msg success">Collection loaded (' + Object.keys(data).length + ' cards)</div>';
+        }
+      })
+      .catch(() => {});
+
+    // Upload
+    uploadForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!csvFile.files[0]) return;
+
+      const formData = new FormData();
+      formData.append('file', csvFile.files[0]);
+
+      uploadStatus.innerHTML = '<div class="status-msg">Uploading and resolving cards...</div>';
+
+      try {
+        const resp = await fetch('/api/collection/upload', { method: 'POST', body: formData });
+        const result = await resp.json();
+
+        if (resp.ok) {
+          uploadStatus.innerHTML = '<div class="status-msg success">' +
+            result.totalCards + ' cards processed (' + result.newCards + ' new, ' + result.updatedCards + ' updated)</div>';
+          hasCollection = true;
+          scanBtn.disabled = false;
+        } else {
+          uploadStatus.innerHTML = '<div class="status-msg error">Error: ' + (result.error || 'Upload failed') + '</div>';
+        }
+      } catch (err) {
+        uploadStatus.innerHTML = '<div class="status-msg error">Error: ' + err.message + '</div>';
+      }
+    });
+
+    // Scan
+    scanBtn.addEventListener('click', async () => {
+      scanBtn.disabled = true;
+      resultsSection.style.display = 'none';
+      scanProgress.innerHTML = '<div class="status-msg">Starting scan...</div>';
+
+      try {
+        await fetch('/api/scan', { method: 'POST' });
+        pollStatus();
+      } catch (err) {
+        scanProgress.innerHTML = '<div class="status-msg error">Error: ' + err.message + '</div>';
+        scanBtn.disabled = false;
+      }
+    });
+
+    function pollStatus() {
+      const interval = setInterval(async () => {
+        try {
+          const resp = await fetch('/api/scan/status');
+          const status = await resp.json();
+
+          renderCommanderProgress(status.commanders);
+
+          if (status.status === 'complete') {
+            clearInterval(interval);
+            scanBtn.disabled = false;
+            loadResults();
+          }
+        } catch (err) {
+          clearInterval(interval);
+          scanProgress.innerHTML += '<div class="status-msg error">Polling error: ' + err.message + '</div>';
+          scanBtn.disabled = false;
+        }
+      }, 2000);
+    }
+
+    function renderCommanderProgress(commanders) {
+      if (!commanders || commanders.length === 0) return;
+
+      let html = '<table><thead><tr><th>Commander</th><th>Status</th><th>Decks Found</th></tr></thead><tbody>';
+
+      for (const c of commanders) {
+        const img = c.image_small ? '<img src="' + c.image_small + '" alt="' + c.name + '">' : '';
+        html += '<tr><td><div class="commander-row">' + img + '<span>' + c.name + '</span></div></td>';
+        html += '<td>' + c.status + '</td>';
+        html += '<td>' + c.decksFound + '</td></tr>';
+      }
+
+      html += '</tbody></table>';
+      scanProgress.innerHTML = html;
+    }
+
+    async function loadResults() {
+      try {
+        const resp = await fetch('/api/results');
+        const results = await resp.json();
+
+        if (results.length === 0) {
+          scanProgress.innerHTML += '<div class="status-msg">No decks found with ≥80% match.</div>';
+          return;
+        }
+
+        resultsBody.innerHTML = '';
+
+        for (const deck of results) {
+          const pctDisplay = Math.round(deck.pct * 100);
+          const pctColor = pctDisplay >= 90 ? '#2ecc71' : pctDisplay >= 80 ? '#f39c12' : '#e74c3c';
+
+          const row = document.createElement('tr');
+          row.className = 'result-row';
+          row.innerHTML =
+            '<td>' + deck.deckName + '</td>' +
+            '<td><div class="commander-row">' +
+              (deck.commanderImage ? '<img src="' + deck.commanderImage + '">' : '') +
+              '<span>' + (deck.commanderName || '') + '</span>' +
+            '</div></td>' +
+            '<td><span class="pct-bar"><span class="pct-fill" style="width:' + pctDisplay + '%;background:' + pctColor + '"></span></span>' + pctDisplay + '%</td>' +
+            '<td>' + deck.missingTotal + '</td>' +
+            '<td>' + deck.totalCount + '</td>';
+
+          // Missing detail row
+          const detailRow = document.createElement('tr');
+          detailRow.className = 'missing-detail';
+          let missingHtml = '<td colspan="5"><div class="missing-list"><strong>Missing cards:</strong><ul>';
+          for (const m of deck.missing) {
+            missingHtml += '<li>' + m.name + (m.qtyMissing > 1 ? ' x' + m.qtyMissing : '') + '</li>';
+          }
+          missingHtml += '</ul>';
+          if (deck.deckUrl) {
+            missingHtml += '<a href="' + deck.deckUrl + '" target="_blank" style="color:#6ea8fe;">View on Archidekt</a>';
+          }
+          missingHtml += '</div></td>';
+          detailRow.innerHTML = missingHtml;
+
+          row.addEventListener('click', () => {
+            detailRow.classList.toggle('open');
+          });
+
+          resultsBody.appendChild(row);
+          resultsBody.appendChild(detailRow);
+        }
+
+        resultsSection.style.display = 'block';
+      } catch (err) {
+        scanProgress.innerHTML += '<div class="status-msg error">Failed to load results: ' + err.message + '</div>';
+      }
+    }
+  </script>
+</body>
 </html>
