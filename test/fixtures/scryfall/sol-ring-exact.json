@@ -1,0 +1,10 @@
+{
+  "object": "card",
+  "oracle_id": "9b4e3b3f-e243-4f1e-bffa-7230f2f5cdb4",
+  "name": "Sol Ring",
+  "type_line": "Artifact",
+  "color_identity": [],
+  "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/8/a/8a2a7c35-a3c5-4a1f-9e2e-6f1f8a37063e.jpg"
+  }
+}

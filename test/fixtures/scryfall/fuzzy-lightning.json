@@ -1,0 +1,10 @@
+{
+  "object": "card",
+  "oracle_id": "b7ee1882-d1d4-4f16-b22e-4e9e2a7e391b",
+  "name": "Lightning Bolt",
+  "type_line": "Instant",
+  "color_identity": ["R"],
+  "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/f/2/f29ba16f-c8fb-42fe-aabf-87089cb214a7.jpg"
+  }
+}

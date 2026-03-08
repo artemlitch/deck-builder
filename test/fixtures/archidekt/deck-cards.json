@@ -1,0 +1,10 @@
+{
+  "cards": [
+    { "quantity": 1, "card": { "oracleCard": { "name": "Atraxa, Praetors' Voice" } }, "categories": ["Commander"] },
+    { "quantity": 1, "card": { "oracleCard": { "name": "Sol Ring" } }, "categories": ["Mainboard"] },
+    { "quantity": 1, "card": { "oracleCard": { "name": "Mana Crypt" } }, "categories": ["Mainboard"] },
+    { "quantity": 1, "card": { "oracleCard": { "name": "Deepglow Skate" } }, "categories": ["Mainboard"] },
+    { "quantity": 3, "card": { "oracleCard": { "name": "Island" } }, "categories": ["Mainboard"] }
+  ],
+  "customCards": []
+}
